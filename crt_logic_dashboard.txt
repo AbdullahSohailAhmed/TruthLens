@@ -1,0 +1,174 @@
+import React, { useState } from 'react';
+import { LogOut, Search, Play, CheckCircle, XCircle, ExternalLink, Shield, AlertTriangle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+
+const Dashboard: React.FC = () => {
+  const [url, setUrl] = useState('');
+  const [showResults, setShowResults] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [similarityScore, setSimilarityScore] = useState<number | null>(null);
+  const [factChecks, setFactChecks] = useState<any[]>([]);
+  const [vidId, setVidId] = useState('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!url) return;
+    setIsAnalyzing(true);
+    try {
+      const res = await fetch('http://localhost:5001/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `user_message=${encodeURIComponent(url)}`
+      });
+      const data = await res.json();
+      setFactChecks(data.fact_checks || []);
+      setVidId(data.vid_id || '');
+      setSimilarityScore(data.similarity_score || null);
+      setShowResults(true);
+    } catch (error) {
+      console.error('Error:', error);
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
+  const categorized = {
+    verified: factChecks.filter(fc => fc.status === 'verified'),
+    false: factChecks.filter(fc => fc.status === 'false'),
+    disputed: factChecks.filter(fc => fc.status === 'disputed')
+  };
+
+  return (
+    <div className="min-h-screen bg-white">
+      <header className="flex justify-between items-center p-8 border-b border-gray-100">
+        <Link to="/" className="flex items-center space-x-3 group">
+          <Shield className="w-10 h-10 text-black" />
+          <h1 className="text-3xl font-bold">TruthLens</h1>
+        </Link>
+        <Link to="/" className="px-6 py-3 border border-black rounded-md">Logout</Link>
+      </header>
+
+      <main className="px-8 py-12 max-w-7xl mx-auto">
+        {!showResults && !isAnalyzing && (
+          <form onSubmit={handleSubmit} className="flex gap-4 items-center">
+            <Search className="w-6 h-6 text-gray-400" />
+            <input
+              type="url"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="Enter YouTube URL to fact-check..."
+              className="flex-1 border px-4 py-3 rounded-xl text-lg"
+              required
+            />
+            <button type="submit" className="bg-black text-white px-6 py-3 rounded-xl">Analyze</button>
+          </form>
+        )}
+
+        {isAnalyzing && (
+          <div className="text-center mt-20">
+            <div className="animate-spin w-16 h-16 border-4 border-gray-300 border-t-black rounded-full mx-auto mb-6"></div>
+            <p className="text-xl">Analyzing video...</p>
+          </div>
+        )}
+
+        {showResults && !isAnalyzing && (
+          <div className="space-y-12">
+            {/* Video Player */}
+            <div className="aspect-video bg-black relative rounded-xl overflow-hidden">
+              <iframe
+                src={`https://www.youtube.com/embed/${vidId}`}
+                className="w-full h-full"
+                frameBorder="0"
+                allowFullScreen
+                title="YouTube Video"
+              />
+              <div className="absolute top-4 right-4 bg-green-500 text-white px-3 py-1 rounded-full text-sm flex items-center gap-1">
+                <Play className="w-4 h-4" /> Analyzed
+              </div>
+              {similarityScore !== null && (
+                <div className="absolute bottom-4 left-4 bg-blue-600 text-white px-4 py-1 rounded-full text-sm font-medium">
+                  Cosine Similarity: {similarityScore}%
+                </div>
+              )}
+            </div>
+
+            {/* Disputed Disclaimer */}
+            {categorized.disputed.length > 0 && categorized.verified.length === 0 && categorized.false.length === 0 && (
+              <div className="bg-yellow-100 p-6 rounded-xl border-l-4 border-yellow-500 shadow">
+                <div className="flex gap-2 items-center mb-2 text-yellow-800">
+                  <AlertTriangle className="w-5 h-5" />
+                  <strong>Disclaimer:</strong> The content appears to be non-factual or not suitable for fact-checking.
+                </div>
+                <p className="text-gray-700">{categorized.disputed[0].explanation}</p>
+              </div>
+            )}
+
+            {/* True and False Summary */}
+            {(categorized.verified.length > 0 || categorized.false.length > 0) && (
+              <div className="space-y-6">
+                <div className="flex items-center gap-6 text-lg font-medium">
+                  <div className="flex items-center gap-2 text-green-600">
+                    <CheckCircle className="w-5 h-5" />
+                    Verified: {categorized.verified.length}
+                  </div>
+                  <div className="flex items-center gap-2 text-red-600">
+                    <XCircle className="w-5 h-5" />
+                    False: {categorized.false.length}
+                  </div>
+                </div>
+
+                {[['verified', '✅ Verified Claims'], ['false', '❌ False Claims']].map(([statusKey, title]) =>
+                  categorized[statusKey as 'verified' | 'false'].length > 0 && (
+                    <div key={statusKey} className="glass-card bg-gray-50 p-6 rounded-2xl shadow">
+                      <h3 className="text-2xl font-bold mb-4">{title}</h3>
+                      <div className="space-y-4">
+                        {categorized[statusKey as 'verified' | 'false'].map((check, index) => (
+                          <div key={index} className="p-4 bg-white rounded-xl border hover:shadow">
+                            <blockquote className="italic text-black mb-2">"{check.claim}"</blockquote>
+                            <p className="text-gray-700">{check.explanation}</p>
+                            {check.sources.length > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-2 text-sm">
+                                {check.sources.map((src: string, i: number) => (
+                                  <a
+                                    key={i}
+                                    href={src}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="flex items-center gap-1 text-blue-700 underline"
+                                  >
+                                    <ExternalLink className="w-3 h-3" /> Source
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+
+            <div className="pt-12">
+              <button
+                className="bg-black text-white px-6 py-3 rounded-xl"
+                onClick={() => {
+                  setShowResults(false);
+                  setFactChecks([]);
+                  setVidId('');
+                  setUrl('');
+                  setSimilarityScore(null);
+                }}
+              >
+                Analyze Another Video
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+};
+
+export default Dashboard;
